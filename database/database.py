@@ -30,7 +30,7 @@ class Database:
                 id SERIAL PRIMARY KEY,
                 placa VARCHAR(10) UNIQUE NOT NULL,
                 nome VARCHAR(100) NOT NULL,
-                id_modelo_carro INT REFERENCES modelos_carro(id),
+                id_modelo_carro_c INT REFERENCES modelos_carro(id),
                 numero_contato INT,
                 cpf_cnpj VARCHAR(18) NOT NULL
             );
@@ -40,7 +40,7 @@ class Database:
             CREATE TABLE IF NOT EXISTS pecas (
                 id SERIAL PRIMARY KEY,
                 nome_peca VARCHAR(100) NOT NULL,
-                id_modelo_carro INT REFERENCES modelos_carro(id) NOT NULL,
+                id_modelo_carro_p INT REFERENCES modelos_carro(id) NOT NULL,
                 valor DECIMAL(10, 2) NOT NULL,
                 quantidade_por_carro INT NOT NULL,
                 estoque INT DEFAULT 10,
@@ -77,34 +77,34 @@ class Database:
 
         pecas_iniciais = [
             # CHEVROLET ONIX 1.0 (2019)
-            ("PASTILHA DE FREIO DIANTEIRA", "CHEVROLET ONIX 1.0", 2019, 142.00, 1, 5.00),
-            ("FILTRO DE ÓLEO", "CHEVROLET ONIX 1.0", 2019, 35.00, 1, 0.00),
-            ("AMORTECEDOR DIANTEIRO", "CHEVROLET ONIX 1.0", 2019, 340.00, 2, 8.00),
-            ("DISCO DE FREIO DIANTEIRO", "CHEVROLET ONIX 1.0", 2019, 160.00, 2, 10.00),
+            ("PASTILHA DE FREIO DIANTEIRA", 1, 142.00, 1, 5.00),
+            ("FILTRO DE ÓLEO", 1, 35.00, 1, 0.00),
+            ("AMORTECEDOR DIANTEIRO", 1, 340.00, 2, 8.00),
+            ("DISCO DE FREIO DIANTEIRO", 1, 160.00, 2, 10.00),
             
             # TOYOTA COROLLA XEI 2.0 (2015)
-            ("PASTILHA DE FREIO DIANTEIRA", "TOYOTA COROLLA XEI 2.0", 2015, 180.00, 1, 1.50),
-            ("FILTRO DE ÓLEO", "TOYOTA COROLLA XEI 2.0", 2015, 45.00, 1, 0.00),
-            ("AMORTECEDOR DIANTEIRO", "TOYOTA COROLLA XEI 2.0", 2015, 798.00, 2, 7.00),
-            ("DISCO DE FREIO DIANTEIRO", "TOYOTA COROLLA XEI 2.0", 2015, 280.00, 2, 10.00),
+            ("PASTILHA DE FREIO DIANTEIRA", 2, 180.00, 1, 1.50),
+            ("FILTRO DE ÓLEO", 2, 45.00, 1, 0.00),
+            ("AMORTECEDOR DIANTEIRO", 2, 798.00, 2, 7.00),
+            ("DISCO DE FREIO DIANTEIRO", 2, 280.00, 2, 10.00),
             
             # JEEP COMPASS LONGITUDE 2.0 DIESEL (2021)
-            ("PASTILHA DE FREIO DIANTEIRA", "JEEP COMPASS LONGITUDE 2.0 DIESEL", 2021, 240.00, 1, 6.00),
-            ("FILTRO DE ÓLEO DIESEL", "JEEP COMPASS LONGITUDE 2.0 DIESEL", 2021, 55.00, 1, 1.00),
-            ("AMORTECEDOR DIANTEIRO", "JEEP COMPASS LONGITUDE 2.0 DIESEL", 2021, 650.00, 2, 8.00),
-            ("DISCO DE FREIO DIANTEIRO", "JEEP COMPASS LONGITUDE 2.0 DIESEL", 2021, 320.00, 2, 12.00),
+            ("PASTILHA DE FREIO DIANTEIRA", 3, 2021, 240.00, 1, 6.00),
+            ("FILTRO DE ÓLEO DIESEL", 3, 2021, 55.00, 1, 1.00),
+            ("AMORTECEDOR DIANTEIRO", 3, 650.00, 2, 8.00),
+            ("DISCO DE FREIO DIANTEIRO",3,  320.00, 2, 12.00),
             
             # FIAT STRADA FREEDOM 1.3 (2022)
-            ("PASTILHA DE FREIO DIANTEIRA", "FIAT STRADA FREEDOM 1.3", 2022, 130.00, 1, 5.00),
-            ("FILTRO DE ÓLEO", "FIAT STRADA FREEDOM 1.3", 2022, 38.00, 1, 8.00),
-            ("AMORTECEDOR DIANTEIRO", "FIAT STRADA FREEDOM 1.3", 2022, 390.00, 2, 5.00),
-            ("KIT DE EMBREAGEM", "FIAT STRADA FREEDOM 1.3", 2022, 1108.00, 1, 8.00),
+            ("PASTILHA DE FREIO DIANTEIRA",4, 130.00, 1, 5.00),
+            ("FILTRO DE ÓLEO",4, 38.00, 1, 8.00),
+            ("AMORTECEDOR DIANTEIRO",4,  2022, 390.00, 2, 5.00),
+            ("KIT DE EMBREAGEM",4,  1108.00, 1, 8.00),
             
             # VOLKSWAGEN GOL 1.6 G6 (2014)
-            ("PASTILHA DE FREIO DIANTEIRA", "VOLKSWAGEN GOL 1.6 G6", 2014, 95.00, 1, 5.00),
-            ("FILTRO DE ÓLEO", "VOLKSWAGEN GOL 1.6 G6", 2014, 30.00, 1, 7.00),
-            ("AMORTECEDOR DIANTEIRO", "VOLKSWAGEN GOL 1.6 G6", 2014, 290.00, 2, 8.00),
-            ("DISCO DE FREIO DIANTEIRO", "VOLKSWAGEN GOL 1.6 G6", 2014, 140.00, 2, 5.00)
+            ("PASTILHA DE FREIO DIANTEIRA",5,   95.00, 1, 5.00),
+            ("FILTRO DE ÓLEO", 5, 30.00, 1, 7.00),
+            ("AMORTECEDOR DIANTEIRO", 5, 290.00, 2, 8.00),
+            ("DISCO DE FREIO DIANTEIRO",5,  140.00, 2, 5.00)
         ]
 
         query_insert_modelos = """
