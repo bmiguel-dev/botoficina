@@ -1,0 +1,226 @@
+import unicodedata
+import re 
+from dotenv import load_dotenv
+from repositorio import BotRepository
+from thefuzz import fuzz, process
+from typing import Any, Optional
+import httpx
+import os
+
+load_dotenv()
+
+
+class WhatsAppParserService:
+    def get_message (self, payload : dict) -> str:
+        try:
+            entry = payload["entry"][0]
+            changes = entry["changes"][0]
+            value = changes["value"]
+            if "messages" in value:
+                mensagem = value["messages"][0]
+                
+                if mensagem["type"] == "text":
+                    return  mensagem["text"]["body"]
+                    
+                    
+        except (KeyError, IndexError):
+            pass
+
+class MessageAnalyzerService: 
+    def __init__(self, repositorio : BotRepository): # Supondo BotRepository importado
+        self._repositorio = repositorio
+
+    def _get_normal_text(self, texto: str) -> str:
+        # Prevenção caso o input venha vazio ou nulo da API do WhatsApp
+        if not texto:
+            return ""
+            
+        try:
+            texto = texto.lower().strip()
+            texto_normalizado = unicodedata.normalize("NFD", texto)
+            texto_sem_acento = "".join(
+                c for c in texto_normalizado if not unicodedata.combining(c)
+            )
+            return texto_sem_acento
+        except Exception:
+            return ""
+
+
+    def get_licence_plate(self, texto: str) -> Optional[str]:
+        texto_normalizado = self._get_normal_text(texto=texto)
+        if not texto_normalizado:
+            return None
+            
+        padrao_placa = r'[a-z]{3}-?[0-9][a-z0-9][0-9]{2}'
+        try:
+            match = re.search(padrao_placa, texto_normalizado)
+            return match.group(0) if match else None
+        except Exception:
+            return None
+    
+    def get_parts_car(self, texto: str, id_modelo_carro: int) -> list[str]:
+        texto_normalizado = self._get_normal_text(texto=texto)
+        try:
+            pecas = self._repositorio.get_name_parts(id_modelo_carro=id_modelo_carro)
+        except Exception as e:
+            raise #RepositorioFalhouError(f"Erro ao buscar catálogo de peças: {str(e)}")
+
+        pecas_encontradas = []
+        palavras = texto_normalizado.split()
+        
+        for palavra in palavras:
+            if len(palavra) < 3:
+                continue
+            
+            # Tratamento caso a biblioteca thefuzz falhe por algum caractere bizarro
+            try:
+                match = process.extractOne(palavra, pecas, scorer=fuzz.WRatio)
+                if match:
+                    peca_identifica, score = match
+                    if score >= 70 and peca_identifica not in pecas_encontradas:
+                        pecas_encontradas.append(peca_identifica)
+            except Exception:
+                continue 
+                
+        return pecas_encontradas 
+
+    def get_client(self, placa: str) -> list[dict[str, Any]]:
+        try:
+            cliente = self._repositorio.get_client_by_license_plate(placa=placa)
+            if not cliente:
+                raise #PlacaNaoEncontradaError(f"O veículo de placa {placa} não possui cadastro ativo.")
+            return cliente
+    
+        except Exception as e:
+            raise #RepositorioFalhouError(f"Falha de infraestrutura ao buscar cliente: {str(e)}")
+        
+
+class QuoteCalculationService:
+    def __init__(self, repositorio : BotRepository):
+        self._repositorio = repositorio
+
+    #desconto é dado quando é peça pra mais de um carro
+    def calculate_budget(self,id_modelo_carro : int, pecas_encontradas : list[str]) -> list[dict[str,Any]]:
+        dados_pecas = self._repositorio.get_parts_quote(id_modelo_carro=id_modelo_carro, nome_peças =pecas_encontradas)# [{{}}]
+        if len(dados_pecas) == 0:
+            raise #Nenhuma peca encontrada 
+        pecas_valores = []
+        for peca in dados_pecas:
+            estoque = peca['estoque']
+            nome_peca = peca['nome_peca']
+            valor = peca['valor']
+            desconto = peca['desconto_par']
+            quantidade_carro = peca['quantidade_por_carro']
+            valor_descontado_peca = ((valor * desconto)/100)
+            valor_desconto = valor - valor_descontado_peca
+            valor_final = valor_desconto * (quantidade_carro * 2 )
+            estoque_vs_demanda = estoque // quantidade_carro
+            pecas_valores.append(
+                {'peca':nome_peca, 'valor_descontado' : valor_final,"valor_nao_descontado": valor, 
+                'desconto' : desconto,'estoque_vs_demanda' : estoque_vs_demanda}
+                )
+        
+        return pecas_valores
+
+    
+
+class WhatsAppSenderService:
+    def __init__(self):
+        # Em produção, estas credenciais vêm de variáveis de ambiente (.env)
+        # Nunca escreva o token diretamente no código por questões de segurança.
+        self._token = os.getenv("META_API_TOKEN")
+        self._phone_id = os.getenv("META_PHONE_ID")
+        
+        # A URL base da Graph API da Meta (versão 17.0 ou superior)
+        self._base_url = f"https://graph.facebook.com/v17.0/{self._phone_id}/messages"
+
+    def _formatar_recibo_terminal(self, orcamentos: list[dict[str, Any]]) -> str:
+        """
+        Recebe a lista mastigada pelo QuoteCalculationService e monta a string visual.
+        Os três acentos graves (```) forçam o WhatsApp a usar fonte monoespaçada,
+        simulando a tela de um terminal ou um cupom fiscal alinhado.
+        """
+        linhas = ["```", "=== ORÇAMENTO AUTO PEÇAS ==="]
+        
+        total_geral = 0.0
+        
+        for item in orcamentos:
+            # Extrai os dados do dicionário montado no passo anterior
+            peca : str = item['peca']
+            peca = peca.upper()
+            valor = item['valor_descontado']
+            valor_s = item['valor_nao_descontado']
+            total_geral += valor
+            
+            # Formata cada linha com espaçamento fixo para manter o alinhamento
+            linhas.append(f"- {peca}")
+            linhas.append("----------------------------")
+            linhas.append("- Descontos são aplicado na compra de peças para mais de um carro -")
+            linhas.append("----------------------------")
+            linhas.append(f"  Valor (c/ desc): R$ {valor:.2f}")
+            linhas.append(f"- Valor (s/ desc): RS{valor_s}")
+            linhas.append(f"  Estoque p/ {item['estoque_vs_demanda']} carros")
+            linhas.append("----------------------------")
+            
+            
+        linhas.append(f"TOTAL: R$ {total_geral:.2f}")
+        linhas.append("============================")
+        linhas.append("```") # Fecha a formatação monoespaçada
+        
+        # Junta todas as linhas em um único texto, separadas por quebra de linha (\n)
+        return "\n".join(linhas)
+
+    async def enviar_orcamento(self, numero_cliente: str, orcamentos: list[dict[str, Any]]) -> bool:
+        """
+        Método assíncrono (async) que orquestra a montagem e o disparo para a Meta.
+        """
+        # 1. Prepara o texto final
+        texto_formatado = self._formatar_recibo_terminal(orcamentos)
+
+        # 2. Monta o passaporte (Headers)
+        # O cabeçalho Authorization com 'Bearer' é a forma padrão do mercado
+        # para enviar tokens de segurança em requisições HTTP.
+        headers = {
+            "Authorization": f"Bearer {self._token}",
+            "Content-Type": "application/json"
+        }
+
+        # 3. Monta o pacote de dados (Payload JSON)
+        # A Meta exige exatamente esta anatomia de chaves para aceitar a mensagem.
+        payload = {
+            "messaging_product": "whatsapp",
+            "to": numero_cliente, # O número de destino (ex: 5511999999999)
+            "type": "text",
+            "text": {
+                "body": texto_formatado
+            }
+        }
+
+        # 4. Dispara a requisição de forma assíncrona
+        # O bloco 'async with' garante que a conexão de rede seja fechada adequadamente 
+        # mesmo se ocorrer um erro durante o envio.
+        async with httpx.AsyncClient() as client:
+            try:
+                # O 'await' libera a CPU do servidor para atender outros clientes 
+                # enquanto a mensagem viaja até os servidores do Mark Zuckerberg.
+                response = await client.post(
+                    self._base_url,
+                    json=payload,
+                    headers=headers,
+                    timeout=10.0 # Proteção: desiste se a Meta demorar mais de 10s
+                )
+                
+                # O método raise_for_status() aciona um erro automaticamente se a 
+                # Meta devolver códigos de falha (como 400 Bad Request ou 401 Unauthorized)
+                response.raise_for_status()
+                
+                return True # Sucesso absoluto no envio
+                
+            except httpx.HTTPStatusError as e:
+                # Captura erros onde a requisição chegou, mas a Meta recusou o formato ou token
+                print(f"Erro da Meta: {e.response.text}")
+                return False
+            except httpx.RequestError as e:
+                # Captura erros de infraestrutura (falta de internet no Render, DNS caindo)
+                print(f"Falha de rede ao contatar a Meta: {str(e)}")
+                return False

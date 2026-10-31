@@ -1,0 +1,1 @@
+from .repositorio import BotRepository, RegisterRepository
