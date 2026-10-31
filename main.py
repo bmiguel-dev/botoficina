@@ -7,5 +7,4 @@ async def lifespan(app: FastAPI):
     db.initiate_tables()
     yield
     
-
 app = FastAPI(lifespan=lifespan)

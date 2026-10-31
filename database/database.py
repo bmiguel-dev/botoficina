@@ -2,6 +2,7 @@ import os
 import psycopg2
 from psycopg2.extras import RealDictConnection
 from dotenv import load_dotenv
+
 load_dotenv()
 
 DATABASE_URL = os.getenv("DATABASE_URL")
@@ -35,7 +36,7 @@ class Database:
                 cpf_cnpj VARCHAR(18) NOT NULL
             );
             """,
-            # Tabela de Peças
+            # Tabela de Peças (Nota: corrigi id_modelo_carro_p para bater com o UNIQUE constraint)
             """
             CREATE TABLE IF NOT EXISTS pecas (
                 id SERIAL PRIMARY KEY,
@@ -45,12 +46,12 @@ class Database:
                 quantidade_por_carro INT NOT NULL,
                 estoque INT DEFAULT 10,
                 desconto_par DECIMAL(10, 2) DEFAULT 0.00,
-                UNIQUE (nome_peca, id_modelo_carro) 
+                UNIQUE (nome_peca, id_modelo_carro_p) 
             );
             """,
-            #ÍNDICES DE PERFORMANCE
+            # ÍNDICES DE PERFORMANCE
             "CREATE INDEX IF NOT EXISTS idx_clientes_placa ON clientes(placa);",
-            "CREATE INDEX IF NOT EXISTS idx_pecas_modelo ON pecas(id_modelo_carro, nome_peca);"
+            "CREATE INDEX IF NOT EXISTS idx_pecas_modelo ON pecas(id_modelo_carro_p, nome_peca);"
         ]
 
         conn = self.get_connection()
@@ -65,7 +66,7 @@ class Database:
         self._seed_banco()
 
     def _seed_banco(self):
-        """Insere os modelos de carros e depois as peças, vinculando-os pelos IDs."""
+        """Insere os modelos de carros, peças e clientes iniciais."""
  
         modelos_iniciais = [
             ("CHEVROLET ONIX 1.0", 2019),
@@ -76,35 +77,45 @@ class Database:
         ]
 
         pecas_iniciais = [
-            # CHEVROLET ONIX 1.0 (2019)
+            # CHEVROLET ONIX 1.0 (2019) - ID 1
             ("PASTILHA DE FREIO DIANTEIRA", 1, 142.00, 1, 5.00),
             ("FILTRO DE OLEO", 1, 35.00, 1, 0.00),
             ("AMORTECEDOR DIANTEIRO", 1, 340.00, 2, 8.00),
             ("DISCO DE FREIO DIANTEIRO", 1, 160.00, 2, 10.00),
             
-            # TOYOTA COROLLA XEI 2.0 (2015)
+            # TOYOTA COROLLA XEI 2.0 (2015) - ID 2
             ("PASTILHA DE FREIO DIANTEIRA", 2, 180.00, 1, 1.50),
             ("FILTRO DE OLEO", 2, 45.00, 1, 0.00),
             ("AMORTECEDOR DIANTEIRO", 2, 798.00, 2, 7.00),
             ("DISCO DE FREIO DIANTEIRO", 2, 280.00, 2, 10.00),
             
-            # JEEP COMPASS LONGITUDE 2.0 DIESEL (2021)
+            # JEEP COMPASS LONGITUDE 2.0 DIESEL (2021) - ID 3
             ("PASTILHA DE FREIO DIANTEIRA", 3, 240.00, 1, 6.00),
             ("FILTRO DE OLEO DIESEL", 3, 55.00, 1, 1.00),
             ("AMORTECEDOR DIANTEIRO", 3, 650.00, 2, 8.00),
-            ("DISCO DE FREIO DIANTEIRO",3,  320.00, 2, 12.00),
+            ("DISCO DE FREIO DIANTEIRO", 3, 320.00, 2, 12.00),
             
-            # FIAT STRADA FREEDOM 1.3 (2022)
-            ("PASTILHA DE FREIO DIANTEIRA",4, 130.00, 1, 5.00),
-            ("FILTRO DE OLEO",4, 38.00, 1, 8.00),
-            ("AMORTECEDOR DIANTEIRO",4, 390.00, 2, 5.00),
-            ("KIT DE EMBREAGEM",4,  1108.00, 1, 8.00),
+            # FIAT STRADA FREEDOM 1.3 (2022) - ID 4
+            ("PASTILHA DE FREIO DIANTEIRA", 4, 130.00, 1, 5.00),
+            ("FILTRO DE OLEO", 4, 38.00, 1, 8.00),
+            ("AMORTECEDOR DIANTEIRO", 4, 390.00, 2, 5.00),
+            ("KIT DE EMBREAGEM", 4, 1108.00, 1, 8.00),
             
-            # VOLKSWAGEN GOL 1.6 G6 (2014)
-            ("PASTILHA DE FREIO DIANTEIRA",5,   95.00, 1, 5.00),
+            # VOLKSWAGEN GOL 1.6 G6 (2014) - ID 5
+            ("PASTILHA DE FREIO DIANTEIRA", 5, 95.00, 1, 5.00),
             ("FILTRO DE OLEO", 5, 30.00, 1, 7.00),
             ("AMORTECEDOR DIANTEIRO", 5, 290.00, 2, 8.00),
-            ("DISCO DE FREIO DIANTEIRO",5,  140.00, 2, 5.00)
+            ("DISCO DE FREIO DIANTEIRO", 5, 140.00, 2, 5.00)
+        ]
+
+        # ==========================================
+        # NOVO: DADOS INICIAIS DOS CLIENTES
+        # ==========================================
+        # Estrutura: (placa, nome, id_modelo_carro_c, numero_contato, cpf_cnpj)
+        clientes_iniciais = [
+            ("ABC1234", "João Silva", 1, "27999999999", "12345678901"),  # Dono do Onix (ID 1)
+            ("XYZ9876", "Maria Souza", 2, "27988888888", "10987654321"), # Dona do Corolla (ID 2)
+            ("QWE5678", "Empresa Logística", 4, "2733333333", "12345678000199") # Dona da Strada (ID 4 - CNPJ)
         ]
 
         query_insert_modelos = """
@@ -113,14 +124,23 @@ class Database:
             ON CONFLICT (nome_modelo, ano_carro) DO NOTHING;
         """
 
+        # CORREÇÃO: A query agora recebe o id_modelo_carro_p diretamente (%s) em vez de fazer um SELECT, 
+        # pois a lista pecas_iniciais já contém o ID numérico.
         query_insert_pecas = """
-            INSERT INTO pecas (nome_peca, id_modelo_carro, valor, quantidade_por_carro, desconto_par)
-            VALUES (
-                %s, 
-                (SELECT id FROM modelos_carro WHERE nome_modelo = %s AND ano_carro = %s),
-                %s, %s, %s
-            )
-            ON CONFLICT (nome_peca, id_modelo_carro) DO NOTHING;
+            INSERT INTO pecas (nome_peca, id_modelo_carro_p, valor, quantidade_por_carro, desconto_par)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (nome_peca, id_modelo_carro_p) DO NOTHING;
+        """
+
+        # ==========================================
+        # NOVO: QUERY DE INSERÇÃO DE CLIENTES
+        # ==========================================
+        # Usamos ON CONFLICT (placa) DO NOTHING para garantir que, se correres
+        # este ficheiro várias vezes, não tenta inserir clientes duplicados.
+        query_insert_clientes = """
+            INSERT INTO clientes (placa, nome, id_modelo_carro_c, numero_contato, cpf_cnpj)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (placa) DO NOTHING;
         """
         
         conn = self.get_connection()
@@ -132,6 +152,13 @@ class Database:
                 
                 for peca in pecas_iniciais:
                     cursor.execute(query_insert_pecas, peca)
+
+                # ==========================================
+                # NOVO: EXECUÇÃO DO SEED DE CLIENTES
+                # ==========================================
+                # Percorre a lista de clientes e insere um a um usando a query
+                for cliente in clientes_iniciais:
+                    cursor.execute(query_insert_clientes, cliente)
                     
             conn.commit()
         finally:

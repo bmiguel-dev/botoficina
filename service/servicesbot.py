@@ -6,7 +6,7 @@ from thefuzz import fuzz, process
 from typing import Any, Optional
 import httpx
 import os
-
+from utils import *
 load_dotenv()
 
 
@@ -63,7 +63,7 @@ class MessageAnalyzerService:
         try:
             pecas = self._repositorio.get_name_parts(id_modelo_carro=id_modelo_carro)
         except Exception as e:
-            raise #RepositorioFalhouError(f"Erro ao buscar catálogo de peças: {str(e)}")
+            raise RepositorioFalhouError(f"Erro ao buscar catálogo de peças: {str(e)}")
 
         pecas_encontradas = []
         palavras = texto_normalizado.split()
@@ -88,11 +88,11 @@ class MessageAnalyzerService:
         try:
             cliente = self._repositorio.get_client_by_license_plate(placa=placa)
             if not cliente:
-                raise #PlacaNaoEncontradaError(f"O veículo de placa {placa} não possui cadastro ativo.")
+                raise PlacaNaoEncontradaError(f"O veículo de placa {placa} não possui cadastro ativo.")
             return cliente
     
         except Exception as e:
-            raise #RepositorioFalhouError(f"Falha de infraestrutura ao buscar cliente: {str(e)}")
+            raise RepositorioFalhouError(f"Falha de infraestrutura ao buscar cliente: {str(e)}")
         
 
 class QuoteCalculationService:
@@ -103,7 +103,7 @@ class QuoteCalculationService:
     def calculate_budget(self,id_modelo_carro : int, pecas_encontradas : list[str]) -> list[dict[str,Any]]:
         dados_pecas = self._repositorio.get_parts_quote(id_modelo_carro=id_modelo_carro, nome_peças =pecas_encontradas)# [{{}}]
         if len(dados_pecas) == 0:
-            raise #Nenhuma peca encontrada 
+            raise NenhumaPecaEncontrada 
         pecas_valores = []
         for peca in dados_pecas:
             estoque = peca['estoque']
