@@ -117,9 +117,9 @@ class Database:
         # ==========================================
         # Estrutura: (placa, nome, id_modelo_carro_c, numero_contato, cpf_cnpj)
         clientes_iniciais = [
-            ("ABC1234", "João Silva", 1, "27998987355", "12345678901"),  # Dono do Onix (ID 1)
-            ("XYZ9876", "Maria Souza", 2, "27998987355", "10987654321"), # Dona do Corolla (ID 2)
-            ("QWE5678", "Empresa Logística", 4, "27998987355", "12345678000199") # Dona da Strada (ID 4 - CNPJ)
+            ("ABC1234", "João Silva", 1, "5527998987355", "12345678901"),  # Dono do Onix (ID 1)
+            ("XYZ9876", "Maria Souza", 2, "5527998987355", "10987654321"), # Dona do Corolla (ID 2)
+            ("QWE5678", "Empresa Logística", 4, "5527998987355", "12345678000199") # Dona da Strada (ID 4 - CNPJ)
         ]
 
         query_insert_modelos = """
@@ -147,7 +147,7 @@ class Database:
             ON CONFLICT (placa) DO NOTHING;
         """
         
-        conn = self.get_connection()
+        conn = psycopg2.connect(self._db_link, connection_factory=RealDictConnection)
         try:
             with conn.cursor() as cursor:
         

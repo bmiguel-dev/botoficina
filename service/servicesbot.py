@@ -12,14 +12,17 @@ load_dotenv()
 
 class WhatsAppParserService:
     def get_message (self, payload : dict) -> str:
-            entry = payload["entry"][0]
-            changes = entry["changes"][0]
-            value = changes["value"]
-            if "messages" in value:
-                mensagem = value["messages"][0]
-                
-                if mensagem["type"] == "text":
-                    return  mensagem["text"]["body"]
+            try:
+                entry = payload["entry"][0]
+                changes = entry["changes"][0]
+                value = changes["value"]
+                if "messages" in value:
+                    mensagem = value["messages"][0]
+                    
+                    if mensagem["type"] == "text":
+                        return  mensagem["text"]["body"]
+            except KeyError :
+                pass
                     
 
 class MessageAnalyzerService: 
@@ -32,7 +35,7 @@ class MessageAnalyzerService:
             return ""
             
         try:
-            texto = texto.lower().strip()
+            texto = texto.upper().strip()
             texto_normalizado = unicodedata.normalize("NFD", texto)
             texto_sem_acento = "".join(
                 c for c in texto_normalizado if not unicodedata.combining(c)
@@ -43,11 +46,11 @@ class MessageAnalyzerService:
 
 
     def get_licence_plate(self, texto: str) -> Optional[str]:
-        texto_normalizado = self._get_normal_text(texto=texto)
+        texto_normalizado = self._get_normal_text(texto=texto).replace("-", "")
         if not texto_normalizado:
             return None
             
-        padrao_placa = r'[a-z]{3}-?[0-9][a-z0-9][0-9]{2}'
+        padrao_placa = r'[A-Z]{3}-?[0-9][A-Z0-9][0-9]{2}'
         try:
             match = re.search(padrao_placa, texto_normalizado)
             return match.group(0) if match else None
@@ -84,9 +87,10 @@ class MessageAnalyzerService:
         try:
             cliente = self._repositorio.get_client_by_license_plate(placa=placa)
             if not cliente:
-                raise PlacaNaoEncontradaError(f"O veículo de placa {placa} não possui cadastro ativo.")
+                raise PlacaNaoEncontradaError
             return cliente
-    
+        except PlacaNaoEncontradaError:
+            raise PlacaNaoEncontradaError(f"O veículo de placa {placa} não possui cadastro ativo.")
         except Exception as e:
             raise RepositorioFalhouError(f"Falha de infraestrutura ao buscar cliente: {str(e)}")
         
@@ -97,7 +101,7 @@ class QuoteCalculationService:
 
     #desconto é dado quando é peça pra mais de um carro
     def calculate_budget(self,id_modelo_carro : int, pecas_encontradas : list[str]) -> list[dict[str,Any]]:
-        dados_pecas = self._repositorio.get_parts_quote(id_modelo_carro=id_modelo_carro, nome_peças =pecas_encontradas)# [{{}}]
+        dados_pecas = self._repositorio.get_parts_quote(id_modelo_carro=id_modelo_carro, nome_pecas =pecas_encontradas)# [{{}}]
         if len(dados_pecas) == 0:
             raise NenhumaPecaEncontrada 
         pecas_valores = []
@@ -138,7 +142,7 @@ class WhatsAppSenderService:
         """
         linhas = ["```", "=== ORÇAMENTO AUTO PEÇAS ==="]
         
-        total_geral = 0.0
+        total_geral = float()
         
         for item in orcamentos:
             # Extrai os dados do dicionário montado no passo anterior
@@ -146,7 +150,7 @@ class WhatsAppSenderService:
             peca = peca.upper()
             valor = item['valor_descontado']
             valor_s = item['valor_nao_descontado']
-            total_geral += valor
+            total_geral += float(valor)
             
             # Formata cada linha com espaçamento fixo para manter o alinhamento
             linhas.append(f"- {peca}")
@@ -154,7 +158,7 @@ class WhatsAppSenderService:
             linhas.append("- Descontos são aplicado na compra de peças para mais de um carro -")
             linhas.append("----------------------------")
             linhas.append(f"  Valor (c/ desc): R$ {valor:.2f}")
-            linhas.append(f"- Valor (s/ desc): RS{valor_s}")
+            linhas.append(f"- Valor (s/ desc): R${valor_s}")
             linhas.append(f"  Estoque p/ {item['estoque_vs_demanda']} carros")
             linhas.append("----------------------------")
             

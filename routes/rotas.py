@@ -11,7 +11,7 @@ router = APIRouter(prefix="/webhook",tags=['Bot_Mensagens'])
 # Variável de ambiente configurada no Render com a senha que você cadastrou no painel da Meta
 VERIFY_TOKEN = os.getenv("META_VERIFY_TOKEN")
 
-@router.get("/")
+@router.get("")
 async def verificar_webhook(
     mode: str = Query(None, alias="hub.mode"), # avisa que esta conectando a api meta ao servidor
     token: str = Query(None, alias="hub.verify_token"), # senha que vai cadastrar no painel meta e chega nessa variavel
@@ -32,7 +32,7 @@ async def verificar_webhook(
     raise HTTPException(status_code=403, detail="Token de verificação inválido")
 
 
-@router.post("/")
+@router.post("")
 async def receber_mensagem(
     request: Request,
     extrair_mensagem : WhatsAppParserService = Depends(WhatsAppParserService),

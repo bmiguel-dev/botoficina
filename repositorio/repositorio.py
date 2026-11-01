@@ -19,8 +19,8 @@ class BotRepository:
                 c.placa = %s;
         """
         with self._conn.cursor() as cursor:
-            cursor.execute(query, placa)
-            return cursor.fetchall()
+            cursor.execute(query, (placa,))
+            return cursor.fetchone()
 
     def get_parts_quote(self, id_modelo_carro: int, nome_pecas: list[str]) -> list[dict[str, Any]]:
         query = """
@@ -33,9 +33,9 @@ class BotRepository:
             FROM
                 pecas p
             INNER JOIN
-                modelos_carro mc ON p.id_modelo_carro = mc.id
+                modelos_carro mc ON p.id_modelo_carro_p = mc.id
             WHERE
-                p.id_modelo_carro = %s AND p.nome_peca = ANY(%s);
+                p.id_modelo_carro_p = %s AND p.nome_peca = ANY(%s);
         """
         
         
@@ -46,8 +46,7 @@ class BotRepository:
     
     def get_name_parts(self , id_modelo_carro : int) -> list[str] | list:
         query = '''SELECT pecas.nome_peca FROM pecas 
-        WHERE pecas
-        ,.id_modelo_carro = %s'''
+        WHERE pecas.id_modelo_carro_p = %s'''
         with self._conn.cursor() as cursor:
             cursor.execute(query,(id_modelo_carro, ))
             dados = cursor.fetchall()
