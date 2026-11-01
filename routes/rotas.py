@@ -1,21 +1,22 @@
 import os
 from fastapi import APIRouter, Request, HTTPException, Query, Depends
 from fastapi.responses import PlainTextResponse
+from service.servicesbot import * 
+from depends import *
 
 # Na prática, você importará os serviços que construímos aqui
 # from services import MessageAnalyzerService, QuoteCalculationService, WhatsAppSenderService
-
-router = APIRouter()
+router = APIRouter(prefix="/webhook",tags=['Bot_Mensagens'])
 
 # Variável de ambiente configurada no Render com a senha que você cadastrou no painel da Meta
-VERIFY_TOKEN = os.getenv("META_VERIFY_TOKEN", "meu_token_super_secreto")
+VERIFY_TOKEN = os.getenv("META_VERIFY_TOKEN")
 
-@router.get("/webhook")
+@router.get("/")
 async def verificar_webhook(
-    mode: str = Query(None, alias="hub.mode"),
-    token: str = Query(None, alias="hub.verify_token"),
-    challenge: str = Query(None, alias="hub.challenge")
-):
+    mode: str = Query(None, alias="hub.mode"), # avisa que esta conectando a api meta ao servidor
+    token: str = Query(None, alias="hub.verify_token"), # senha que vai cadastrar no painel meta e chega nessa variavel
+    challenge: str = Query(None, alias="hub.challenge") # numero aleatorio gerado pela meta e o servidor tem que devolver o mesmo numero
+): 
     """
     ROTA 1: Validação de Segurança da Meta.
     Quando você cadastra a URL do seu bot no painel de desenvolvedor, 
@@ -25,19 +26,19 @@ async def verificar_webhook(
     if mode == "subscribe" and token == VERIFY_TOKEN:
         # A Meta exige que você devolva APENAS o número do 'challenge' em texto puro.
         # Retornar um JSON aqui faria a validação falhar.
-        return PlainTextResponse(content=challenge)
+        return PlainTextResponse(content=challenge) # O PlainTextResponse força devolver um texto puro por isso ele é necessário nesse caso que a meta exige um texto puro
     
     # Se um invasor tentar bater nessa rota, bloqueamos com erro 403 (Proibido)
     raise HTTPException(status_code=403, detail="Token de verificação inválido")
 
 
-@router.post("/webhook")
+@router.post("/")
 async def receber_mensagem(
     request: Request,
-    # O Depends() do FastAPI instancia e injeta as suas classes automaticamente
-    # analyzer: MessageAnalyzerService = Depends(),
-    # calculator: QuoteCalculationService = Depends(),
-    # sender: WhatsAppSenderService = Depends()
+    extrair_mensagem : WhatsAppParserService = Depends(WhatsAppParserService),
+    analisar_mensagem : MessageAnalyzerService = Depends(get_service_message_analyzer_service),
+    calculos_mensagem : QuoteCalculationService = Depends(get_service_quote_calculation_service),
+    entregar_mensagem : WhatsAppSenderService = Depends(WhatsAppSenderService)
 ):
     """
     ROTA 2: O Orquestrador da Conversa.
@@ -48,16 +49,14 @@ async def receber_mensagem(
 
     try:
         # A anatomia do JSON da Meta é profunda e aninhada.
-        # Precisamos mergulhar nessas chaves para encontrar quem enviou e o que foi dito.
-        mensagem_dados = body["entry"][0]["changes"][0]["value"]["messages"][0]
-        numero_cliente = body["entry"][0]["changes"][0]["value"]["contacts"][0]["wa_id"]
-        
-        # Filtro de segurança: se o cliente mandar áudio ou foto, o bot ignora
-        if mensagem_dados["type"] != "text":
-            return {"status": "ok"}
-            
-        texto_cliente = mensagem_dados["text"]["body"]
-        
+        mensagem_texto =  extrair_mensagem.get_message(body)
+        placa_carro = analisar_mensagem.get_licence_plate(mensagem_texto)
+        pecas_carro = analisar_mensagem.get_parts_car(mensagem_texto)
+        dados_cliente = analisar_mensagem.get_client(placa=placa_carro)
+        modelo_carro = dados_cliente['id_modelo_carro_c']
+        numero_cliente = dados_cliente['numero_contato']
+        calculos_orcamento = calculos_mensagem.calculate_budget(id_modelo_carro=modelo_carro, pecas_encontradas=pecas_carro)
+        entregar_mensagem.enviar_orcamento(numero_cliente=numero_cliente, orcamentos = calculos_orcamento)
         # === INÍCIO DA ORQUESTRAÇÃO DOS SEUS SERVIÇOS ===
         
         # PASSO A: O Analisador extrai os dados crus

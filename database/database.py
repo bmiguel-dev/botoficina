@@ -12,7 +12,11 @@ class Database:
         self._db_link = link
 
     def get_connection(self):
-        return psycopg2.connect(self._db_link, connection_factory=RealDictConnection)
+        conn = psycopg2.connect(self._db_link, connection_factory=RealDictConnection) 
+        try:
+            yield conn
+        finally:
+            conn.close() 
 
     def initiate_tables(self):
         queries_criacao = [
@@ -113,9 +117,9 @@ class Database:
         # ==========================================
         # Estrutura: (placa, nome, id_modelo_carro_c, numero_contato, cpf_cnpj)
         clientes_iniciais = [
-            ("ABC1234", "João Silva", 1, "27999999999", "12345678901"),  # Dono do Onix (ID 1)
-            ("XYZ9876", "Maria Souza", 2, "27988888888", "10987654321"), # Dona do Corolla (ID 2)
-            ("QWE5678", "Empresa Logística", 4, "2733333333", "12345678000199") # Dona da Strada (ID 4 - CNPJ)
+            ("ABC1234", "João Silva", 1, "27998987355", "12345678901"),  # Dono do Onix (ID 1)
+            ("XYZ9876", "Maria Souza", 2, "27998987355", "10987654321"), # Dona do Corolla (ID 2)
+            ("QWE5678", "Empresa Logística", 4, "27998987355", "12345678000199") # Dona da Strada (ID 4 - CNPJ)
         ]
 
         query_insert_modelos = """

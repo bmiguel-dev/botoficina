@@ -12,7 +12,6 @@ load_dotenv()
 
 class WhatsAppParserService:
     def get_message (self, payload : dict) -> str:
-        try:
             entry = payload["entry"][0]
             changes = entry["changes"][0]
             value = changes["value"]
@@ -22,9 +21,6 @@ class WhatsAppParserService:
                 if mensagem["type"] == "text":
                     return  mensagem["text"]["body"]
                     
-                    
-        except (KeyError, IndexError):
-            pass
 
 class MessageAnalyzerService: 
     def __init__(self, repositorio : BotRepository): # Supondo BotRepository importado
