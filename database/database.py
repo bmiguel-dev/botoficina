@@ -58,15 +58,15 @@ class Database:
             "CREATE INDEX IF NOT EXISTS idx_pecas_modelo ON pecas(id_modelo_carro_p, nome_peca);"
         ]
 
-        conn = self.get_connection()
+        conn = psycopg2.connect(self._db_link, connection_factory=RealDictConnection)
         try:
             with conn.cursor() as cursor:
                 for query in queries_criacao:
                     cursor.execute(query)
-            conn.commit()
+                conn.commit()
         finally:
             conn.close()
-            
+                    
         self._seed_banco()
 
     def _seed_banco(self):
