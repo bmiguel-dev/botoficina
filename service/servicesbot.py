@@ -12,17 +12,48 @@ load_dotenv()
 
 class WhatsAppParserService:
     def get_message (self, payload : dict) -> str:
-            try:
-                entry = payload["entry"][0]
-                changes = entry["changes"][0]
-                value = changes["value"]
-                if "messages" in value:
-                    mensagem = value["messages"][0]
+        try:
+            entry = payload["entry"][0]
+            changes = entry["changes"][0]
+            value = changes["value"]
+            
+            if "messages" in value:
+                mensagem = value["messages"][0]
+                
+                if mensagem["type"] == "text":
+                    return mensagem["text"]["body"]
                     
-                    if mensagem["type"] == "text":
-                        return  mensagem["text"]["body"]
-            except KeyError :
-                pass
+        # Capturamos KeyError (chave não existe) e IndexError (lista vazia no [0])
+        except (KeyError, IndexError, TypeError):
+            return None
+            
+        # Caso seja outro tipo de mensagem (ex: imagem), chega aqui e retorna None
+        return None
+
+    def get_number ( self, payload : dict) -> str:
+        """Percorre o payload do webhook do WhatsApp (Meta API) e extrai 
+        o número do remetente (quem enviou a mensagem).
+        
+        Retorna o número em formato de string ou None se não for uma mensagem válida"""
+        try:
+            # Navega com segurança pela estrutura aninhada da Meta
+            entry = payload["entry"][0]
+            changes = entry["changes"][0]
+            value = changes["value"]
+            # Verifica se o payload contém de facto "messages" 
+            # (ignora webhooks de status como 'sent', 'delivered', 'read')
+            if "messages" in value and len(value["messages"]) > 0:
+                numero = value["messages"][0]["from"]
+                
+                if numero:
+                    return str(numero)
+                    
+        except (KeyError, IndexError, AttributeError, TypeError) as e:
+            # Em caso de qualquer anomalia estrutural inesperada, evitamos que a API "quebre"
+            # Opcional: podes adicionar um logger aqui -> logger.warning(f"Payload inválido: {e}")
+            return None
+            
+        return None
                     
 
 class MessageAnalyzerService: 
