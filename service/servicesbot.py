@@ -80,7 +80,7 @@ class MessageAnalyzerService:
         texto_normalizado = self._get_normal_text(texto=texto).replace("-", "")
         if not texto_normalizado:
             return None
-            
+            #ABC1234
         padrao_placa = r'[A-Z]{3}-?[0-9][A-Z0-9][0-9]{2}'
         try:
             match = re.search(padrao_placa, texto_normalizado)

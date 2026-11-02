@@ -44,7 +44,7 @@ async def receber_mensagem(
     """
     # 1. Captura o pacote JSON inteiro enviado pelos servidores da Meta
     body = await request.json()
-
+    print(f"[WEBHOOK] POST recebido: {body}")
     try:
         # A anatomia do JSON da Meta é profunda e aninhada.
         mensagem_texto =  extrair_mensagem.get_message(body)
@@ -69,17 +69,6 @@ async def receber_mensagem(
         
         # === FIM DA ORQUESTRAÇÃO ===
 
-    except KeyError:
-        # PROTEÇÃO ESTRUTURAL: A Meta manda POSTs para essa mesma rota quando o 
-        # cliente recebe a mensagem (status 'delivered') e quando lê (status 'read').
-        # Esses POSTs não têm a chave "messages". O KeyError captura isso e o 'pass' 
-        # ignora silenciosamente, mantendo o bot rodando.
-        pass
     except Exception as e:
-        # Joga qualquer erro crítico para o log do Render, mas não trava o servidor
-        print(f"Erro interno de processamento: {e}")
-
-    # REGRA DE OURO DA META: Seu servidor DEVE devolver status 200 OK muito rápido.
-    # Se você não retornar isso, a Meta acha que seu bot caiu e entra em loop, 
-    # reenviando a mesma mensagem do cliente dezenas de vezes.
+        print(f"[WEBHOOK] Erro interno: {type(e).__name__}: {e}")
     return {"status": "ok"}
