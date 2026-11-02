@@ -49,12 +49,12 @@ async def receber_mensagem(
         # A anatomia do JSON da Meta é profunda e aninhada.
         mensagem_texto =  extrair_mensagem.get_message(body)
         capturar_numero = extrair_mensagem.get_number(body)
-        modelo_carro = dados_cliente['id_modelo_carro_c'] 
         placa_carro = analisar_mensagem.get_licence_plate(mensagem_texto)
-        pecas_carro = analisar_mensagem.get_parts_car(texto=mensagem_texto,id_modelo_carro=modelo_carro)
         dados_cliente = analisar_mensagem.get_client(placa=placa_carro)
+        modelo_carro = dados_cliente['id_modelo_carro_c'] 
+        pecas_carro = analisar_mensagem.get_parts_car(texto=mensagem_texto,id_modelo_carro=modelo_carro)
         calculos_orcamento = calculos_mensagem.calculate_budget(id_modelo_carro=modelo_carro, pecas_encontradas=pecas_carro)
-        entregar_mensagem.enviar_orcamento(numero_cliente=capturar_numero, orcamentos = calculos_orcamento)
+        await entregar_mensagem.enviar_orcamento(numero_cliente=capturar_numero, orcamentos = calculos_orcamento)
         # === INÍCIO DA ORQUESTRAÇÃO DOS SEUS SERVIÇOS ===
         
         # PASSO A: O Analisador extrai os dados crus
