@@ -88,31 +88,61 @@ class MessageAnalyzerService:
         except Exception:
             return None
     
-    def get_parts_car(self, texto: str, id_modelo_carro: int) -> list[str]:
+    # --- Configuração do reconhecimento de peças ---------------------------
+    # Palavras que aparecem nos nomes das peças mas não identificam nada ("DE" etc.)
+    PALAVRAS_IGNORADAS = {"DE", "DO", "DA", "DOS", "DAS", "E", "O", "A", "OS", "AS", "UM", "UMA", "PARA", "PRA", "COM"}
+    # Quão parecidas duas PALAVRAS precisam ser (0-100) para contarem como a mesma
+    SIMILARIDADE_PALAVRA = 85
+    # Pontos mínimos para uma peça entrar no orçamento (ver explicação em get_parts_car)
+    PONTOS_MINIMOS_PECA = 0.9
+
+    def _palavras_uteis(self, texto: str) -> list[str]:
+        """Normaliza (maiúsculo, sem acento), separa em palavras sem pontuação
+        e descarta palavras sem significado ("DE", "O", etc.)."""
         texto_normalizado = self._get_normal_text(texto=texto)
+        palavras = re.findall(r"[A-Z0-9]+", texto_normalizado)
+        return [p for p in palavras if len(p) >= 2 and p not in self.PALAVRAS_IGNORADAS]
+
+    def _palavras_parecidas(self, a: str, b: str) -> bool:
+        """Compara DUAS PALAVRAS inteiras (fuzz.ratio). 'DIA' x 'DIANTEIRO' = 50, não casa;
+        'AMORTECEDO' x 'AMORTECEDOR' = 95, casa."""
+        return a == b or fuzz.ratio(a, b) >= self.SIMILARIDADE_PALAVRA
+
+    def get_parts_car(self, texto: str, id_modelo_carro: int) -> list[str]:
         try:
             pecas = self._repositorio.get_name_parts(id_modelo_carro=id_modelo_carro)
         except Exception as e:
             raise RepositorioFalhouError(f"Erro ao buscar catálogo de peças: {str(e)}")
 
+        palavras_mensagem = set(self._palavras_uteis(texto))
+        if not palavras_mensagem or not pecas:
+            return []
+
+        # {"DISCO DE FREIO DIANTEIRO": ["DISCO", "FREIO", "DIANTEIRO"], ...}
+        # O catálogo também é normalizado (sem acento): "ÓLEO" vira "OLEO".
+        palavras_por_peca = {peca: self._palavras_uteis(peca) for peca in pecas}
+
         pecas_encontradas = []
-        palavras = texto_normalizado.split()
-        
-        for palavra in palavras:
-            if len(palavra) < 3:
-                continue
-            
-            # Tratamento caso a biblioteca thefuzz falhe por algum caractere bizarro
-            try:
-                match = process.extractOne(palavra, pecas, scorer=fuzz.WRatio)
-                if match:
-                    peca_identifica, score = match
-                    if score >= 70 and peca_identifica not in pecas_encontradas:
-                        pecas_encontradas.append(peca_identifica)
-            except Exception:
-                continue 
-                
-        return pecas_encontradas 
+        for peca, palavras_peca in palavras_por_peca.items():
+            pontos = 0.0
+            for palavra_peca in palavras_peca:
+                # O cliente escreveu algo parecido com esta palavra da peça?
+                if not any(self._palavras_parecidas(palavra_peca, pm) for pm in palavras_mensagem):
+                    continue
+                # Quanto mais peças do catálogo têm essa palavra, menos ela vale:
+                # "AMORTECEDOR" só existe em 1 peça (vale 1 ponto); "FREIO" existe em
+                # 2 (vale 0,5); "DIANTEIRO" existe em 3 (vale 0,33).
+                pecas_com_a_palavra = sum(
+                    1
+                    for outras in palavras_por_peca.values()
+                    if any(self._palavras_parecidas(palavra_peca, o) for o in outras)
+                )
+                pontos += 1 / pecas_com_a_palavra
+
+            if pontos >= self.PONTOS_MINIMOS_PECA:
+                pecas_encontradas.append(peca)
+
+        return pecas_encontradas
 
     def get_client(self, placa: str) -> list[dict[str, Any]]:
         try:
@@ -166,6 +196,9 @@ class WhatsAppSenderService:
         self._base_url = f"https://graph.facebook.com/v17.0/{self._phone_id}/messages"
 
     def _formatar_recibo_terminal(self, orcamentos: list[dict[str, Any]]) -> str:
+
+        if not self._token or not self._phone_id:
+            raise RuntimeError("META_API_TOKEN e META_PHONE_ID precisam estar configurados")
         """
         Recebe a lista mastigada pelo QuoteCalculationService e monta a string visual.
         Os três acentos graves (```) forçam o WhatsApp a usar fonte monoespaçada,
@@ -189,7 +222,7 @@ class WhatsAppSenderService:
             linhas.append("- Descontos são aplicado na compra de peças para mais de um carro -")
             linhas.append("----------------------------")
             linhas.append(f"  Valor (c/ desc): R$ {valor:.2f}")
-            linhas.append(f"- Valor (s/ desc): R${valor_s}")
+            linhas.append(f"- Valor (s/ desc): R${valor_s:.2f}")
             linhas.append(f"  Estoque p/ {item['estoque_vs_demanda']} carros")
             linhas.append("----------------------------")
             
