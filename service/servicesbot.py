@@ -7,6 +7,9 @@ from typing import Any, Optional
 import httpx
 import os
 from utils import *
+import logging
+
+logger = logging.getLogger(__name__)
 load_dotenv()
 
 
@@ -282,9 +285,9 @@ class WhatsAppSenderService:
                 
             except httpx.HTTPStatusError as e:
                 # Captura erros onde a requisição chegou, mas a Meta recusou o formato ou token
-                print(f"Erro da Meta: {e.response.text}")
+                logger.error("Meta recusou o envio (HTTP %s): %s", e.response.status_code, e.response.text)
                 return False
             except httpx.RequestError as e:
                 # Captura erros de infraestrutura (falta de internet no Render, DNS caindo)
-                print(f"Falha de rede ao contatar a Meta: {str(e)}")
+                logger.error("Falha de rede ao contatar a Meta: %s", e)
                 return False
