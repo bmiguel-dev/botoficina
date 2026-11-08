@@ -119,7 +119,7 @@ class Database:
         clientes_iniciais = [
             ("ABC1234", "João Silva", 1, "5527998987355", "12345678901"),  # Dono do Onix (ID 1)
             ("XYZ9876", "Maria Souza", 2, "5527998987355", "10987654321"), # Dona do Corolla (ID 2)
-            ("QWE5678", "Empresa Logística", 4, "5527998987355", "12345678000199") # Dona da Strada (ID 4 - CNPJ)
+            ("QWE5F678", "Empresa Logística", 4, "5527998987355", "12345678000199") # Dona da Strada (ID 4 - CNPJ)
         ]
 
         query_insert_modelos = """
