@@ -62,7 +62,7 @@ async def receber_mensagem(
     Sempre devolvemos 200: se devolvermos erro, a Meta reenvia a mesma mensagem.
     """
     body = await request.json()
-
+    logger.info(f"=== PAYLOAD DA META ===\n {body}")
     try:
         mensagem_texto = extrair_mensagem.get_message(body)
         numero_cliente = extrair_mensagem.get_number(body)
