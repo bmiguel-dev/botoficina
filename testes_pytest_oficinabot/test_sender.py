@@ -72,7 +72,7 @@ def fake_meta(monkeypatch) -> FakeMeta:
 
 
 def enviar(sender: WhatsAppSenderService, orcamentos=None) -> bool:
-    return asyncio.run(sender.enviar_orcamento(NUMERO, orcamentos or [item()]))
+    return asyncio.run(sender.send_budget(NUMERO, orcamentos or [item()]))
 
 
 # ------------------------------------------------------- ENVIO (sucesso) ----
@@ -125,7 +125,7 @@ def test_credenciais_ausentes_impedem_o_envio(monkeypatch):
     monkeypatch.delenv("META_PHONE_ID", raising=False)
     s = WhatsAppSenderService()
     with pytest.raises(RuntimeError):
-        asyncio.run(s.enviar_orcamento(NUMERO, [item()]))
+        asyncio.run(s.send_budget(NUMERO, [item()]))
 
 
 # ------------------------------------------------ FORMATAÇÃO DO RECIBO ----

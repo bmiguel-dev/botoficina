@@ -1,1 +1,11 @@
+# Ambiente virtual Python
+.venv/
+venv/
+
+# Variáveis de ambiente e senhas
 .env
+
+# Arquivos temporários do Python e Pytest
+__pycache__/
+*.py[cod]
+.pytest_cache/

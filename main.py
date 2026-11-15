@@ -17,4 +17,4 @@ app.include_router(router=router_bot)
 
 @app.get("/", tags = ['Health'])
 def home ():
-    return {"status_code": "Está rodando!"}
+    return {"status_code": "ok"}

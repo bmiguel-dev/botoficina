@@ -14,57 +14,84 @@ load_dotenv()
 
 
 class WhatsAppParserService:
-    def get_message (self, payload : dict) -> str:
+    # [EVOLUTION API] Método auxiliar para validar se o evento é uma mensagem recebida válida
+    def _get_data_message(self, payload: dict) -> Optional[dict]:
+        """Valida se o webhook da Evolution API é de uma nova mensagem recebida
+        de um contato individual (ignora status, mensagens enviadas pelo próprio bot e grupos)."""
         try:
-            entry = payload["entry"][0]
-            changes = entry["changes"][0]
-            value = changes["value"]
-            
-            if "messages" in value:
-                mensagem = value["messages"][0]
-                
-                if mensagem["type"] == "text":
-                    return mensagem["text"]["body"]
-                    
-        # Capturamos KeyError (chave não existe) e IndexError (lista vazia no [0])
-        except (KeyError, IndexError, TypeError):
+            # 1. Filtra apenas eventos de nova mensagem (messages.upsert)
+            evento = str(payload.get("event", "")).lower()
+            if evento != "messages.upsert":
+                return None
+
+            data : dict = payload.get("data", {})
+            key : dict  = data.get("key", {})
+
+            # 2. Evita loop infinito: ignora mensagens enviadas pelo próprio número do bot
+            if key.get("fromMe", False):
+                return None
+
+            # 3. Ignora mensagens de grupos (@g.us) e status (status@broadcast)
+            remote_jid = key.get("remoteJid", "")
+            if not remote_jid or "@g.us" in remote_jid or "status@broadcast" in remote_jid:
+                return None
+
+            return data
+        except (AttributeError, TypeError):
             return None
-            
-        # Caso seja outro tipo de mensagem (ex: imagem), chega aqui e retorna None
+
+    def get_message(self, payload: dict) -> Optional[str]:
+        """Percorre o payload do webhook da Evolution API (v2) e extrai o texto da mensagem."""
+        try:
+            # [EVOLUTION API] Substitui a árvore entry -> changes -> value da Meta
+            data = self._get_data_message(payload)
+            if not data:
+                return None
+
+            mensagem = data.get("message", {})
+
+            # [EVOLUTION API] Texto simples vem em 'conversation'; respostas/citações
+            # ou mensagens com preview de link vêm em 'extendedTextMessage.text'
+            texto = (
+                mensagem.get("conversation")
+                or mensagem.get("extendedTextMessage", {}).get("text")
+            )
+
+            if texto:
+                return str(texto)
+
+        except (KeyError, IndexError, TypeError, AttributeError):
+            return None
+
         return None
 
-    def get_number ( self, payload : dict) -> str:
-        """Percorre o payload do webhook do WhatsApp (Meta API) e extrai 
-        o número do remetente (quem enviou a mensagem).
-        
-        Retorna o número em formato de string ou None se não for uma mensagem válida"""
+    def get_number(self, payload: dict) -> Optional[str]:
+        """Percorre o payload do webhook da Evolution API (v2) e extrai
+        apenas os dígitos do número do remetente (sem o sufixo @s.whatsapp.net)."""
         try:
-            # Navega com segurança pela estrutura aninhada da Meta
-            entry = payload["entry"][0]
-            changes = entry["changes"][0]
-            value = changes["value"]
-            # Verifica se o payload contém de facto "messages" 
-            # (ignora webhooks de status como 'sent', 'delivered', 'read')
-            if "messages" in value and len(value["messages"]) > 0:
-                numero = value["messages"][0]["from"]
-                
-                if numero:
-                    return str(numero)
-                    
-        except (KeyError, IndexError, AttributeError, TypeError) as e:
-            # Em caso de qualquer anomalia estrutural inesperada, evitamos que a API "quebre"
-            # Opcional: podes adicionar um logger aqui -> logger.warning(f"Payload inválido: {e}")
+            data = self._get_data_message(payload)
+            if not data:
+                return None
+
+            key : dict = data.get("key", {})
+            # [EVOLUTION API] Em contas com LID recente do WhatsApp, remoteJidAlt traz o número real
+            remote_jid : str  = key.get("remoteJidAlt") or key.get("remoteJid", "")
+
+            if "@" in remote_jid:
+                numero = remote_jid.split("@")[0] # divide a str por meio de um separador e colocar me uma lista 
+                return str(numero) if numero else None
+
+        except (KeyError, IndexError, AttributeError, TypeError):
             return None
-            
+
         return None
-                    
+
 
 class MessageAnalyzerService: 
-    def __init__(self, repositorio : BotRepository): # Supondo BotRepository importado
+    def __init__(self, repositorio: BotRepository):
         self._repositorio = repositorio
 
     def _get_normal_text(self, texto: str) -> str:
-        # Prevenção caso o input venha vazio ou nulo da API do WhatsApp
         if not texto:
             return ""
             
@@ -78,12 +105,10 @@ class MessageAnalyzerService:
         except Exception:
             return ""
 
-
     def get_licence_plate(self, texto: str) -> Optional[str]:
         texto_normalizado = self._get_normal_text(texto=texto).replace("-", "")
         if not texto_normalizado:
             return None
-            #ABC1234
         padrao_placa = r'[A-Z]{3}-?[0-9][A-Z0-9][0-9]{2}'
         try:
             match = re.search(padrao_placa, texto_normalizado)
@@ -91,24 +116,16 @@ class MessageAnalyzerService:
         except Exception:
             return None
     
-    # --- Configuração do reconhecimento de peças ---------------------------
-    # Palavras que aparecem nos nomes das peças mas não identificam nada ("DE" etc.)
     PALAVRAS_IGNORADAS = {"DE", "DO", "DA", "DOS", "DAS", "E", "O", "A", "OS", "AS", "UM", "UMA", "PARA", "PRA", "COM"}
-    # Quão parecidas duas PALAVRAS precisam ser (0-100) para contarem como a mesma
     SIMILARIDADE_PALAVRA = 85
-    # Pontos mínimos para uma peça entrar no orçamento (ver explicação em get_parts_car)
     PONTOS_MINIMOS_PECA = 0.9
 
-    def _palavras_uteis(self, texto: str) -> list[str]:
-        """Normaliza (maiúsculo, sem acento), separa em palavras sem pontuação
-        e descarta palavras sem significado ("DE", "O", etc.)."""
+    def _useful_words(self, texto: str) -> list[str]:
         texto_normalizado = self._get_normal_text(texto=texto)
         palavras = re.findall(r"[A-Z0-9]+", texto_normalizado)
         return [p for p in palavras if len(p) >= 2 and p not in self.PALAVRAS_IGNORADAS]
 
-    def _palavras_parecidas(self, a: str, b: str) -> bool:
-        """Compara DUAS PALAVRAS inteiras (fuzz.ratio). 'DIA' x 'DIANTEIRO' = 50, não casa;
-        'AMORTECEDO' x 'AMORTECEDOR' = 95, casa."""
+    def _similar_words(self, a: str, b: str) -> bool:
         return a == b or fuzz.ratio(a, b) >= self.SIMILARIDADE_PALAVRA
 
     def get_parts_car(self, texto: str, id_modelo_carro: int) -> list[str]:
@@ -117,28 +134,22 @@ class MessageAnalyzerService:
         except Exception as e:
             raise RepositorioFalhouError(f"Erro ao buscar catálogo de peças: {str(e)}")
 
-        palavras_mensagem = set(self._palavras_uteis(texto))
+        palavras_mensagem = set(self._useful_words(texto))
         if not palavras_mensagem or not pecas:
             return []
 
-        # {"DISCO DE FREIO DIANTEIRO": ["DISCO", "FREIO", "DIANTEIRO"], ...}
-        # O catálogo também é normalizado (sem acento): "ÓLEO" vira "OLEO".
-        palavras_por_peca = {peca: self._palavras_uteis(peca) for peca in pecas}
+        palavras_por_peca = {peca: self._useful_words(peca) for peca in pecas}
 
         pecas_encontradas = []
         for peca, palavras_peca in palavras_por_peca.items():
             pontos = 0.0
             for palavra_peca in palavras_peca:
-                # O cliente escreveu algo parecido com esta palavra da peça?
-                if not any(self._palavras_parecidas(palavra_peca, pm) for pm in palavras_mensagem):
+                if not any(self._similar_words(palavra_peca, pm) for pm in palavras_mensagem):
                     continue
-                # Quanto mais peças do catálogo têm essa palavra, menos ela vale:
-                # "AMORTECEDOR" só existe em 1 peça (vale 1 ponto); "FREIO" existe em
-                # 2 (vale 0,5); "DIANTEIRO" existe em 3 (vale 0,33).
                 pecas_com_a_palavra = sum(
                     1
                     for outras in palavras_por_peca.values()
-                    if any(self._palavras_parecidas(palavra_peca, o) for o in outras)
+                    if any(self._similar_words(palavra_peca, o) for o in outras)
                 )
                 pontos += 1 / pecas_com_a_palavra
 
@@ -160,12 +171,11 @@ class MessageAnalyzerService:
         
 
 class QuoteCalculationService:
-    def __init__(self, repositorio : BotRepository):
+    def __init__(self, repositorio: BotRepository):
         self._repositorio = repositorio
 
-    #desconto é dado quando é peça pra mais de um carro
-    def calculate_budget(self,id_modelo_carro : int, pecas_encontradas : list[str]) -> list[dict[str,Any]]:
-        dados_pecas = self._repositorio.get_parts_quote(id_modelo_carro=id_modelo_carro, nome_pecas =pecas_encontradas)# [{{}}]
+    def calculate_budget(self, id_modelo_carro: int, pecas_encontradas: list[str]) -> list[dict[str, Any]]:
+        dados_pecas = self._repositorio.get_parts_quote(id_modelo_carro=id_modelo_carro, nome_pecas=pecas_encontradas)
         if len(dados_pecas) == 0:
             raise NenhumaPecaEncontrada 
         pecas_valores = []
@@ -175,51 +185,50 @@ class QuoteCalculationService:
             valor = peca['valor']
             desconto = peca['desconto_par']
             quantidade_carro = peca['quantidade_por_carro']
-            valor_descontado_peca = ((valor * desconto)/100)
+            valor_descontado_peca = ((valor * desconto) / 100)
             valor_desconto = valor - valor_descontado_peca
-            valor_final = valor_desconto * (quantidade_carro * 2 )
+            valor_final = valor_desconto * (quantidade_carro * 2)
             estoque_vs_demanda = estoque // quantidade_carro
             pecas_valores.append(
-                {'peca':nome_peca, 'valor_descontado' : valor_final,"valor_nao_descontado": valor, 
-                'desconto' : desconto,'estoque_vs_demanda' : estoque_vs_demanda}
-                )
+                {
+                    'peca': nome_peca,
+                    'valor_descontado': valor_final,
+                    'valor_nao_descontado': valor,
+                    'desconto': desconto,
+                    'estoque_vs_demanda': estoque_vs_demanda
+                }
+            )
         
         return pecas_valores
 
-    
 
 class WhatsAppSenderService:
     def __init__(self):
-        # Em produção, estas credenciais vêm de variáveis de ambiente (.env)
-        # Nunca escreva o token diretamente no código por questões de segurança.
-        self._token = os.getenv("META_API_TOKEN")
-        self._phone_id = os.getenv("META_PHONE_ID")
+        # [EVOLUTION API] Substitui META_API_TOKEN e META_PHONE_ID pelas 3 variáveis da Evolution
+        self._api_url = os.getenv("EVOLUTION_API_URL", "").rstrip("/")
+        self._api_key = os.getenv("EVOLUTION_API_KEY")
+        self._instance = os.getenv("EVOLUTION_INSTANCE")
         
-        # A URL base da Graph API da Meta (versão 17.0 ou superior)
-        self._base_url = f"https://graph.facebook.com/v17.0/{self._phone_id}/messages"
+        # [EVOLUTION API] Endpoint padrão v2 para envio de texto simples
+        self._base_url = f"{self._api_url}/message/sendText/{self._instance}"
 
-    def _formatar_recibo_terminal(self, orcamentos: list[dict[str, Any]]) -> str:
+    def _format_terminal_receipt(self, orcamentos: list[dict[str, Any]]) -> str:
+        # [EVOLUTION API] Validação atualizada para as variáveis da Evolution API
+        if not self._api_url or not self._api_key or not self._instance:
+            raise RuntimeError(
+                "EVOLUTION_API_URL, EVOLUTION_API_KEY e EVOLUTION_INSTANCE precisam estar configurados"
+            )
 
-        if not self._token or not self._phone_id:
-            raise RuntimeError("META_API_TOKEN e META_PHONE_ID precisam estar configurados")
-        """
-        Recebe a lista mastigada pelo QuoteCalculationService e monta a string visual.
-        Os três acentos graves (```) forçam o WhatsApp a usar fonte monoespaçada,
-        simulando a tela de um terminal ou um cupom fiscal alinhado.
-        """
         linhas = ["```", "=== ORÇAMENTO AUTO PEÇAS ==="]
-        
         total_geral = float()
         
         for item in orcamentos:
-            # Extrai os dados do dicionário montado no passo anterior
-            peca : str = item['peca']
+            peca: str = item['peca']
             peca = peca.upper()
             valor = item['valor_descontado']
             valor_s = item['valor_nao_descontado']
             total_geral += float(valor)
             
-            # Formata cada linha com espaçamento fixo para manter o alinhamento
             linhas.append(f"- {peca}")
             linhas.append("----------------------------")
             linhas.append("- Descontos são aplicado na compra de peças para mais de um carro -")
@@ -229,65 +238,42 @@ class WhatsAppSenderService:
             linhas.append(f"  Estoque p/ {item['estoque_vs_demanda']} carros")
             linhas.append("----------------------------")
             
-            
         linhas.append(f"TOTAL: R$ {total_geral:.2f}")
         linhas.append("============================")
-        linhas.append("```") # Fecha a formatação monoespaçada
+        linhas.append("```")
         
-        # Junta todas as linhas em um único texto, separadas por quebra de linha (\n)
         return "\n".join(linhas)
 
-    async def enviar_orcamento(self, numero_cliente: str, orcamentos: list[dict[str, Any]]) -> bool:
-        """
-        Método assíncrono (async) que orquestra a montagem e o disparo para a Meta.
-        """
-        # 1. Prepara o texto final
-        texto_formatado = self._formatar_recibo_terminal(orcamentos)
+    async def send_budget(self, numero_cliente: str, orcamentos: list[dict[str, Any]]) -> bool:
+        """Método assíncrono que orquestra a montagem e o disparo para a Evolution API."""
+        texto_formatado = self._format_terminal_receipt(orcamentos)
 
-        # 2. Monta o passaporte (Headers)
-        # O cabeçalho Authorization com 'Bearer' é a forma padrão do mercado
-        # para enviar tokens de segurança em requisições HTTP.
+        # [EVOLUTION API] Autenticação via cabeçalho 'apikey' em vez de 'Authorization: Bearer'
         headers = {
-            "Authorization": f"Bearer {self._token}",
+            "apikey": self._api_key,
             "Content-Type": "application/json"
         }
 
-        # 3. Monta o pacote de dados (Payload JSON)
-        # A Meta exige exatamente esta anatomia de chaves para aceitar a mensagem.
+        # [EVOLUTION API] Corpo JSON simplificado exigido pela rota /message/sendText/{instance}
         payload = {
-            "messaging_product": "whatsapp",
-            "to": numero_cliente, # O número de destino (ex: 5511999999999)
-            "type": "text",
-            "text": {
-                "body": texto_formatado
-            }
+            "number": numero_cliente,
+            "text": texto_formatado
         }
 
-        # 4. Dispara a requisição de forma assíncrona
-        # O bloco 'async with' garante que a conexão de rede seja fechada adequadamente 
-        # mesmo se ocorrer um erro durante o envio.
         async with httpx.AsyncClient() as client:
             try:
-                # O 'await' libera a CPU do servidor para atender outros clientes 
-                # enquanto a mensagem viaja até os servidores do Mark Zuckerberg.
                 response = await client.post(
                     self._base_url,
                     json=payload,
                     headers=headers,
-                    timeout=10.0 # Proteção: desiste se a Meta demorar mais de 10s
+                    timeout=10.0
                 )
-                
-                # O método raise_for_status() aciona um erro automaticamente se a 
-                # Meta devolver códigos de falha (como 400 Bad Request ou 401 Unauthorized)
-                response.raise_for_status()
-                
-                return True # Sucesso absoluto no envio
+                response.raise_for_status()#verifica se uma requisição HTTP falhou e lança uma exceção (HTTPError) caso o código de status indique um erro
+                return True
                 
             except httpx.HTTPStatusError as e:
-                # Captura erros onde a requisição chegou, mas a Meta recusou o formato ou token
-                logger.error("Meta recusou o envio (HTTP %s): %s", e.response.status_code, e.response.text)
+                logger.error("Evolution API recusou o envio (HTTP %s): %s", e.response.status_code, e.response.text)
                 return False
             except httpx.RequestError as e:
-                # Captura erros de infraestrutura (falta de internet no Render, DNS caindo)
-                logger.error("Falha de rede ao contatar a Meta: %s", e)
+                logger.error("Falha de rede ao contatar a Evolution API: %s", e)
                 return False
