@@ -223,7 +223,7 @@ class WhatsAppSenderService:
 
         linhas = ["```", "=== ORÇAMENTO AUTO PEÇAS ==="]
         total_geral = float()
-        total_geral_d += float()
+        total_geral_d = float()
         for item in orcamentos:
             peca: str = item['peca']
             peca = peca.upper()
