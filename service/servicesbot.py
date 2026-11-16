@@ -188,13 +188,15 @@ class QuoteCalculationService:
             valor_descontado_peca = ((valor * desconto) / 100)
             valor_desconto = valor - valor_descontado_peca
             valor_final = valor_desconto * (quantidade_carro * 2)
+            valor_sem_desconto = valor * quantidade_carro
             estoque_vs_demanda = estoque // quantidade_carro
             pecas_valores.append(
                 {
                     'peca': nome_peca,
                     'valor_descontado': valor_final,
-                    'valor_nao_descontado': valor,
+                    'valor_nao_descontado': valor_sem_desconto,
                     'desconto': desconto,
+                    'unidades_peca' : quantidade_carro,
                     'estoque_vs_demanda': estoque_vs_demanda
                 }
             )
@@ -225,20 +227,23 @@ class WhatsAppSenderService:
         for item in orcamentos:
             peca: str = item['peca']
             peca = peca.upper()
+            quantidade = item['unidades_peca']
             valor = item['valor_descontado']
             valor_s = item['valor_nao_descontado']
             total_geral += float(valor)
+            total_geral_d += float(valor_s)
             
             linhas.append(f"- {peca}")
             linhas.append("----------------------------")
             linhas.append("- Descontos são aplicado na compra de peças para mais de um carro -")
             linhas.append("----------------------------")
-            linhas.append(f"  Valor (c/ desc): R$ {valor:.2f}")
-            linhas.append(f"- Valor (s/ desc): R${valor_s:.2f}")
+            linhas.append(f"-  Valor para {quantidade} peça(s) (c/ desc): R$ {valor:.2f}-")
+            linhas.append(f"- Valor para {quantidade} peça(s) (s/ desc): R${valor_s:.2f}-")
             linhas.append(f"  Estoque p/ {item['estoque_vs_demanda']} carros")
             linhas.append("----------------------------")
             
-        linhas.append(f"TOTAL: R$ {total_geral:.2f}")
+        linhas.append(f"TOTAL POR CARRO (s/desc): R$ {total_geral:.2f}")
+        linhas.append(f"TOTAL POR CARRO (c/desc): R$ {total_geral_d:.2f}")
         linhas.append("============================")
         linhas.append("```")
         
