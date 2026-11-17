@@ -1,11 +1,13 @@
-from typing import  Any
-from psycopg2.extensions import connection
+from typing import Any, Optional
+# [ASYNC] Substitui 'from psycopg2.extensions import connection' pelo tipo assíncrono do psycopg v3
+from psycopg import AsyncConnection
+
 
 class BotRepository:
-    def __init__(self, db_connection : connection):
+    def __init__(self, db_connection: AsyncConnection):
         self._conn = db_connection
 
-    def get_client_by_license_plate(self, placa: str) -> list[str, Any]:
+    async def get_client_by_license_plate(self, placa: str) -> Optional[dict[str, Any]]:
         query = """
             SELECT 
                 c.placa, 
@@ -18,11 +20,12 @@ class BotRepository:
             WHERE 
                 c.placa = %s;
         """
-        with self._conn.cursor() as cursor:
-            cursor.execute(query, (placa,))
-            return cursor.fetchone()
+        # [ASYNC] Tanto o gerenciador de contexto do cursor quanto execute/fetchone usam async/await
+        async with self._conn.cursor() as cursor:
+            await cursor.execute(query, (placa,))
+            return await cursor.fetchone()
 
-    def get_parts_quote(self, id_modelo_carro: int, nome_pecas: list[str]) -> list[dict[str, Any]]:
+    async def get_parts_quote(self, id_modelo_carro: int, nome_pecas: list[str]) -> list[dict[str, Any]]:
         query = """
             SELECT
                 p.nome_peca,
@@ -37,35 +40,40 @@ class BotRepository:
             WHERE
                 p.id_modelo_carro_p = %s AND p.nome_peca = ANY(%s);
         """
-        
-        
+        async with self._conn.cursor() as cursor:
+            # [ASYNC] nome_pecas deve ser uma list[str] para o psycopg adaptar corretamente ao ANY(%s)
+            await cursor.execute(query, (id_modelo_carro, nome_pecas))
+            return await cursor.fetchall()
 
-        with self._conn.cursor() as cursor:
-            cursor.execute(query, (id_modelo_carro, nome_pecas))
-            return cursor.fetchall()
-    
-    def get_name_parts(self , id_modelo_carro : int) -> list[str] | list:
-        query = '''SELECT pecas.nome_peca FROM pecas 
-        WHERE pecas.id_modelo_carro_p = %s'''
-        with self._conn.cursor() as cursor:
-            cursor.execute(query,(id_modelo_carro, ))
-            dados = cursor.fetchall()
-            return [pecas['nome_peca'] for pecas in dados ]
+    async def get_name_parts(self, id_modelo_carro: int) -> list[str]:
+        query = """
+            SELECT pecas.nome_peca 
+            FROM pecas 
+            WHERE pecas.id_modelo_carro_p = %s;
+        """
+        async with self._conn.cursor() as cursor:
+            await cursor.execute(query, (id_modelo_carro,))
+            dados = await cursor.fetchall()
+            # [CORREÇÃO] Retorna list[str] em vez de set para compatibilidade com JSON (Redis) e ANY(%s)
+            return [pecas['nome_peca'] for pecas in dados]
+
 
 class RegisterRepository:
-    def __init__(self, db_connection : connection):
+    def __init__(self, db_connection: AsyncConnection):
         self.conn = db_connection
 
-    def get_client(self, placa: str, nome: str, id_modelo_carro_c: int, numero_contato: int, cpf_cnpj: str) -> int:
+    async def get_client(
+        self, placa: str, nome: str, id_modelo_carro_c: int, numero_contato: str, cpf_cnpj: str
+    ) -> int:
         query = """
             INSERT INTO clientes (placa, nome, id_modelo_carro_c, numero_contato, cpf_cnpj)
             VALUES (%s, %s, %s, %s, %s)
             RETURNING id;
         """
-        with self.conn.cursor() as cursor:
-            cursor.execute(query, (placa, nome, id_modelo_carro_c, numero_contato, cpf_cnpj))
-            novo_id = cursor.fetchone()['id']
-            self.conn.commit() 
+        async with self.conn.cursor() as cursor:
+            await cursor.execute(query, (placa, nome, id_modelo_carro_c, numero_contato, cpf_cnpj))
+            novo_id = (await cursor.fetchone())['id']
+            # [ASYNC] Commit assíncrono obrigatório em operações de escrita (INSERT/UPDATE/DELETE)
+            await self.conn.commit()
             return novo_id
-            
     
