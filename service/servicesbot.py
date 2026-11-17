@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 from rapidfuzz import fuzz
 
 from repositorio import BotRepository
-from oficinabot.cache import get_cached_parts_car, set_cached_parts
+from cache import get_cached_parts_car, set_cached_parts
 from utils import PlacaNaoEncontradaError, NenhumaPecaEncontrada, RepositorioFalhouError
 
 logger = logging.getLogger(__name__)
