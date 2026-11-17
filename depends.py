@@ -6,7 +6,7 @@ from psycopg import AsyncConnection
 from database.database import db
 from service.servicesbot import MessageAnalyzerService, QuoteCalculationService, WhatsAppSenderService
 from repositorio import BotRepository
-from oficinabot.cache import is_duplicate_webhook
+from cache import is_duplicate_webhook
 
 
 async def validar_idempotencia(request: Request):
