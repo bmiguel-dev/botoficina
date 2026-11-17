@@ -4,7 +4,7 @@ import httpx
 from fastapi import FastAPI
 
 from database.database import db
-from oficinabot.cache import close_redis
+from cache import close_redis
 from routes.rotas import router as router_bot
 
 logging.basicConfig(level=logging.INFO)
