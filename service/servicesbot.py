@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 from rapidfuzz import fuzz
 
 from repositorio import BotRepository
-from cache import get_cached_parts_car, set_cached_parts
+from cache import get_cached_parts_car, set_cached_parts,  mark_bot_sent_message
 from utils import PlacaNaoEncontradaError, NenhumaPecaEncontrada, RepositorioFalhouError
 
 logger = logging.getLogger(__name__)
@@ -18,29 +18,47 @@ load_dotenv()
 class WhatsAppParserService:
     """Serviço puro de parsing em memória (CPU-only): permanece síncrono."""
 
-    def get_data_message(self, payload: dict) -> Optional[dict]:
+    @staticmethod
+    def _extract_digits(jid: str) -> str:
+        """Extrai apenas o número base de JIDs como '5527999998888:14@s.whatsapp.net'."""
+        if not jid:
+            return ""
+        return jid.split("@")[0].split(":")[0]
+
+    def get_data_message(self, payload: dict) -> tuple[Optional[dict], bool]:
+        """Retorna (data, is_from_me).
+        Se for mensagem própria fora do self-chat (ex: dono atendendo cliente), descarta."""
         try:
             evento = str(payload.get("event", "")).lower()
             if evento != "messages.upsert":
                 logger.info("Webhook ignorado (evento '%s' não é nova mensagem)", evento)
-                return None
+                return None, False
 
             data: dict = payload.get("data", {})
             key: dict = data.get("key", {})
 
-            if key.get("fromMe", False):
-                return None
-
             remote_jid = key.get("remoteJid", "")
             if not remote_jid or "@g.us" in remote_jid or "status@broadcast" in remote_jid:
-                logger.info("Webhook ignorado (mensagem própria, grupo ou status)")
-                return None
+                logger.info("Webhook ignorado (grupo ou status)")
+                return None, False
 
-            return data
+            from_me = bool(key.get("fromMe", False))
+            if from_me:
+                owner_num = self._extract_digits(payload.get("sender", ""))
+                remote_num = self._extract_digits(key.get("remoteJidAlt") or remote_jid)
+
+                # Garante que o dono está mandando mensagem para si mesmo, e não para um cliente
+                if owner_num and remote_num != owner_num:
+                    logger.info("Webhook ignorado (mensagem manual do dono para terceiro)")
+                    return None, False
+
+                return data, True
+
+            return data, False
         except (AttributeError, TypeError):
-            return None
+            return None, False
 
-    def get_message(self, data: dict) -> Optional[str]:
+    def get_message(self, data: Optional[dict]) -> Optional[str]:
         try:
             if not data:
                 return None
@@ -54,7 +72,7 @@ class WhatsAppParserService:
         except (KeyError, IndexError, TypeError, AttributeError):
             return None
 
-    def get_number(self, data: dict) -> Optional[str]:
+    def get_number(self, data: Optional[dict]) -> Optional[str]:
         try:
             if not data:
                 return None
@@ -64,10 +82,10 @@ class WhatsAppParserService:
             remote_jid: str = key.get("remoteJid") or ""
 
             if "@s.whatsapp.net" in remote_jid_alt:
-                return remote_jid_alt.split("@")[0]
+                return remote_jid_alt.split("@")[0].split(":")[0]
 
             if "@s.whatsapp.net" in remote_jid:
-                return remote_jid.split("@")[0]
+                return remote_jid.split("@")[0].split(":")[0]
 
             if "@lid" in remote_jid:
                 return remote_jid
@@ -77,7 +95,7 @@ class WhatsAppParserService:
 
         return None
 
-
+    
 class MessageAnalyzerService:
     def __init__(self, repositorio: BotRepository):
         self._repositorio = repositorio
@@ -206,7 +224,6 @@ class QuoteCalculationService:
 
 
 class WhatsAppSenderService:
-    # [HTTPX] Recebe o cliente HTTP compartilhado via injeção de dependência (evita abrir TCP/TLS a cada envio)
     def __init__(self, http_client: Optional[httpx.AsyncClient] = None):
         self._http_client = http_client
         self._api_url = os.getenv("EVOLUTION_API_URL", "").rstrip("/")
@@ -214,18 +231,20 @@ class WhatsAppSenderService:
         self._instance = os.getenv("EVOLUTION_INSTANCE")
         self._base_url = f"{self._api_url}/message/sendText/{self._instance}"
 
-    def _format_terminal_receipt(self, orcamentos: list[dict[str, Any]]) -> str:
+    def _validate_config(self) -> None:
         if not self._api_url or not self._api_key or not self._instance:
             raise RuntimeError(
                 "EVOLUTION_API_URL, EVOLUTION_API_KEY e EVOLUTION_INSTANCE precisam estar configurados"
             )
 
+    def _format_terminal_receipt(self, orcamentos: list[dict[str, Any]]) -> str:
+        self._validate_config()
+
         linhas = ["```", "=== ORÇAMENTO AUTO PEÇAS ==="]
         total_geral = 0.0
         total_geral_s = 0.0
         for item in orcamentos:
-            peca : str = item['peca']
-            peca = peca.upper()
+            peca: str = item['peca'].upper()
             quantidade = item['unidades_peca']
             valor = item['valor_descontado']
             valor_s = item['valor_nao_descontado']
@@ -257,6 +276,12 @@ class WhatsAppSenderService:
                 timeout=10.0
             )
             response.raise_for_status()
+
+            resp_data = response.json()
+            sent_id = (resp_data.get("key") or {}).get("id")
+            if sent_id:
+                await mark_bot_sent_message(sent_id)
+
             return True
         except httpx.HTTPStatusError as e:
             logger.error("Evolution API recusou o envio (HTTP %s): %s", e.response.status_code, e.response.text)
@@ -265,23 +290,26 @@ class WhatsAppSenderService:
             logger.error("Falha de rede ao contatar a Evolution API: %s", e)
             return False
 
-    async def send_budget(self, numero_cliente: str, orcamentos: list[dict[str, Any]]) -> bool:
-        """[ASYNC + HTTPX] Envia o orçamento reaproveitando o pool de conexões HTTP da aplicação."""
-        texto_formatado = self._format_terminal_receipt(orcamentos)
+    async def send_text(self, numero: str, texto: str) -> bool:
+        """[ASYNC + HTTPX] Envia texto simples (usado pelos menus do AdminService)."""
+        self._validate_config()
 
         headers = {
             "apikey": self._api_key,
             "Content-Type": "application/json"
         }
         payload = {
-            "number": numero_cliente,
-            "text": texto_formatado
+            "number": numero,
+            "text": texto
         }
 
-        # [HTTPX] Se o cliente global foi injetado pelo FastAPI, reutiliza-o sem fechar.
-        # Caso contrário (ex: em testes unitários isolados), cria um cliente temporário.
         if self._http_client is not None:
             return await self._post_message(self._http_client, payload, headers)
 
         async with httpx.AsyncClient() as temp_client:
             return await self._post_message(temp_client, payload, headers)
+
+    async def send_budget(self, numero_cliente: str, orcamentos: list[dict[str, Any]]) -> bool:
+        """[ASYNC + HTTPX] Envia o orçamento reaproveitando o pool de conexões HTTP."""
+        texto_formatado = self._format_terminal_receipt(orcamentos)
+        return await self.send_text(numero=numero_cliente, texto=texto_formatado)

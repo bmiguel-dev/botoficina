@@ -76,6 +76,7 @@ class Database:
             """,
             "CREATE INDEX IF NOT EXISTS idx_clientes_placa ON clientes(placa);",
             "CREATE INDEX IF NOT EXISTS idx_pecas_modelo ON pecas(id_modelo_carro_p, nome_peca);"
+            "CREATE INDEX IF NOT EXISTS idx_pecas_estoque_baixo ON pecas(estoque) WHERE estoque < 10;"
         ]
 
         # [ASYNC] Empresta conexão do pool e executa cada comando com 'await'
