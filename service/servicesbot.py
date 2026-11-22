@@ -7,7 +7,7 @@ import httpx
 from dotenv import load_dotenv
 from rapidfuzz import fuzz
 
-from repositorio import BotRepository
+from repositorio.repositorio import BotRepository
 from cache import get_cached_parts_car, set_cached_parts,  mark_bot_sent_message
 from utils import PlacaNaoEncontradaError, NenhumaPecaEncontrada, RepositorioFalhouError
 
