@@ -9,8 +9,6 @@ O **Oficinabot** é uma solução proprietária desenvolvida em Python, projetad
 
 A plataforma integra processamento inteligente de mensagens, identificação de veículos por placas, interpretação de solicitações e geração automatizada de orçamentos, proporcionando maior eficiência operacional e agilidade no atendimento ao cliente. Além do atendimento aos clientes, o dono da oficina conta com um **modo administrativo (`/admin`)** para cadastrar peças e clientes e consultar o estoque direto pelo WhatsApp.
 
-> **Propriedade Intelectual Protegida:** Este repositório contém código-fonte, arquitetura, componentes, estruturas e implementações proprietárias. Seu conteúdo é confidencial e destinado exclusivamente a pessoas expressamente autorizadas.
-
 ---
 
 ## 🏗️ Visão Geral da Arquitetura
