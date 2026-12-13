@@ -29,8 +29,6 @@ Sua organização permite a evolução independente dos componentes, facilitando
 | **Bot Orchestrator** | Ponto de entrada que direciona cada mensagem ao fluxo correto (cliente ou admin). |
 | **API Layer** | Exposição dos endpoints e gerenciamento das requisições externas. |
 
-*Os detalhes de implementação, estruturas internas e regras de negócio são confidenciais.*
-
 ---
 
 ## ⚙️ Principais Funcionalidades
