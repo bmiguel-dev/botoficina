@@ -236,36 +236,45 @@ class WhatsAppSenderService:
             raise RuntimeError(
                 "EVOLUTION_API_URL, EVOLUTION_API_KEY e EVOLUTION_INSTANCE precisam estar configurados"
             )
-
+        
     def _format_terminal_receipt(self, orcamentos: list[dict[str, Any]]) -> str:
         self._validate_config()
-
-        linhas = ["```", "=== ORÇAMENTO AUTO PEÇAS ==="]
+        def _brl(valor: float) -> str:
+            return f"{float(valor):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        linhas = ["🔧 *ORÇAMENTO AUTO PEÇAS*", ""]
         total_geral = 0.0
         total_geral_s = 0.0
-        for item in orcamentos:
-            peca: str = item['peca'].upper()
-            quantidade = item['unidades_peca']
-            valor = item['valor_descontado']
-            valor_s = item['valor_nao_descontado']
-            total_geral += float(valor)
-            total_geral_s += float(valor_s)
 
-            linhas.append(f"- {peca}")
-            linhas.append("----------------------------")
-            linhas.append("- Descontos são aplicado na compra de peças para mais de um carro -")
-            linhas.append("----------------------------")
-            linhas.append(f"-  Valor para {quantidade} peça(s) (c/ desc): R$ {valor:.2f}-")
-            linhas.append(f"- Valor para {quantidade} peça(s) (s/ desc): R${valor_s:.2f}-")
-            linhas.append(f"  Estoque p/ {item['estoque_vs_demanda']} carros")
-            linhas.append("----------------------------")
+        for idx, item in enumerate(orcamentos, start=1):
+            peca: str = item["peca"].upper()
+            quantidade = item["unidades_peca"]
+            valor = float(item["valor_descontado"])
+            valor_s = float(item["valor_nao_descontado"])
+            estoque = item["estoque_vs_demanda"]
 
-        linhas.append(f"TOTAL POR CARRO (s/desc): R$ {total_geral_s:.2f}")
-        linhas.append(f"TOTAL POR CARRO (c/desc): R$ {total_geral:.2f}")
-        linhas.append("============================")
-        linhas.append("```")
+            total_geral += valor
+            total_geral_s += valor_s
+
+            linhas.extend([
+                f"*{idx}. {peca}*",
+                f"• Qtd: {quantidade} un. | Estoque: p/ {estoque} carro(s)",
+                f"• Sem desconto: R$ {_brl(valor_s)}",
+                f"• Com desconto: *R$ {_brl(valor)}*",
+                "",
+            ])
+
+        linhas.extend([
+            "───────────────",
+            "*TOTAL POR CARRO*",
+            f"Sem desconto: R$ {_brl(total_geral_s)}",
+            f"Com desconto: *R$ {_brl(total_geral)}*",
+            "",
+            "_Descontos aplicados na compra de peças para mais de um carro._",
+        ])
 
         return "\n".join(linhas)
+
+        
 
     async def _post_message(self, client: httpx.AsyncClient, payload: dict, headers: dict) -> bool:
         try:
