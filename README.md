@@ -1,11 +1,12 @@
 # 🚗 Oficinabot
 ### Sistema Inteligente de Orçamentos e Atendimento Automotivo via WhatsApp
 
-![Repositório](https://img.shields.io/badge/repositório-privado-red)
 ![Python](https://img.shields.io/badge/python-3.13-blue)
 ![FastAPI](https://img.shields.io/badge/FastAPI-backend-009688)
+![Evolution API](https://img.shields.io/badge/Evolution_API-WhatsApp-25D366)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 
-O **Oficinabot** é uma solução proprietária desenvolvida em Python, projetada para automatizar o atendimento e o processo de cotação de peças automotivas por meio do WhatsApp.
+O **Oficinabot** é um sistema desenvolvido em Python, projetado para automatizar o atendimento e o processo de cotação de peças automotivas por meio do WhatsApp.
 
 A plataforma integra processamento inteligente de mensagens, identificação de veículos por placas, interpretação de solicitações e geração automatizada de orçamentos, proporcionando maior eficiência operacional e agilidade no atendimento ao cliente. Além do atendimento aos clientes, o dono da oficina conta com um **modo administrativo (`/admin`)** para cadastrar peças e clientes e consultar o estoque direto pelo WhatsApp.
 
@@ -23,7 +24,7 @@ Sua organização permite a evolução independente dos componentes, facilitando
 |---|---|
 | **Message Analyzer** | Interpretação e processamento de mensagens recebidas. |
 | **Quote Calculator** | Processamento das regras comerciais e cálculo de orçamentos. |
-| **WhatsApp Sender** | Gerenciamento da comunicação com a plataforma WhatsApp Business. |
+| **WhatsApp Sender** | Gerenciamento da comunicação com o WhatsApp por meio da Evolution API. |
 | **Bot Repository** | Gerenciamento da persistência e recuperação de informações. |
 | **Admin Service** | Fluxo interativo administrativo (cadastros e estoque) no self-chat do dono. |
 | **Bot Orchestrator** | Ponto de entrada que direciona cada mensagem ao fluxo correto (cliente ou admin). |
@@ -39,9 +40,10 @@ Sua organização permite a evolução independente dos componentes, facilitando
 - **Geração de orçamentos:** processamento automatizado de solicitações e consolidação de valores.
 - **Regras comerciais:** aplicação de condições específicas de precificação e descontos.
 - **Modo administrativo (`/admin`):** cadastro de peças, cadastro de clientes e alerta de estoque baixo, tudo por menu no WhatsApp.
-- **Integração com WhatsApp:** comunicação automatizada por meio da infraestrutura oficial da Meta.
+- **Integração com WhatsApp:** comunicação automatizada por meio da Evolution API, executada em container Docker.
 - **Persistência de dados:** integração com banco de dados relacional para gerenciamento das informações operacionais.
 - **Cache de sessão e peças:** estado do fluxo admin e cache de peças em Redis, com invalidação automática após novos cadastros.
+- **Testes automatizados:** suíte de testes com pytest.
 
 ---
 
@@ -57,8 +59,10 @@ Sua organização permite a evolução independente dos componentes, facilitando
 | Validação de Dados | Pydantic |
 | Processamento de Texto | TheFuzz / Regex |
 | Comunicação HTTP | HTTPX |
-| Integração Externa | Meta Graph API |
-| Infraestrutura | Render |
+| Integração com WhatsApp | Evolution API |
+| Testes | pytest |
+| Containerização | Docker / Docker Compose |
+| Infraestrutura | Railway |
 
 ---
 
@@ -66,11 +70,17 @@ Sua organização permite a evolução independente dos componentes, facilitando
 
 O funcionamento da plataforma para atendimento ao cliente é organizado em cinco etapas principais:
 
-1. **Recepção:** recebimento de mensagens por meio da integração com WhatsApp Business.
+1. **Recepção:** recebimento de mensagens por meio da integração com a Evolution API (WhatsApp).
 2. **Interpretação:** identificação e estruturação das informações fornecidas pelo cliente.
 3. **Consulta:** recuperação das informações necessárias para atender à solicitação.
 4. **Processamento:** aplicação das regras comerciais e geração do orçamento.
 5. **Resposta:** envio automatizado do resultado ao cliente pelo WhatsApp.
+
+---
+
+## 🐳 Infraestrutura
+
+A **Evolution API** roda em um container Docker, orquestrado com Docker Compose, e a aplicação é publicada no **Railway**.
 
 ---
 
@@ -246,7 +256,8 @@ Opções fora do esperado não quebram o fluxo: o bot avisa `Opção inválida` 
 ├── schemas/
 │   └── cadastro.py           # CadastroPecaSchema / CadastroClienteSchema
 ├── repositorio.py            # BotRepository (insert_part, insert_client, get_low_stock_parts)
-└── cache.py                  # Estado admin e cache de peças (Redis)
+├── cache.py                  # Estado admin e cache de peças (Redis)
+└── testes_pytest_oficinabot/ # Testes automatizados (pytest)
 ```
 
 ---
